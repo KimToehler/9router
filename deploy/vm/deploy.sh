@@ -2,7 +2,7 @@
 # Deploy the 9router fork (+ optional headroom) + Traefik to the dedicated VM
 # without dropping requests: blue/green slots behind Traefik.
 #
-#   deploy/vm/deploy.sh [--standby] [--ref <git-ref>] [--drain-timeout <s>] root@<vm-ip>
+#   deploy/vm/deploy.sh [--standby] [--update-traefik] [--ref <git-ref>] [--drain-timeout <s>] root@<vm-ip>
 #
 # Each release runs in one of two slots, compose project 9router-<slot> in
 # /srv/9router-<slot> (blue/green). Both share the 9router-data volume. Steps:
@@ -33,24 +33,30 @@
 #            tokens, and a refresh on the VM would rotate them and log onara's
 #            accounts out. Deploy WITHOUT it at cutover (after migrate-data.sh).
 #
+# --update-traefik  pulls a newer traefik:v3.6 image. Recreating Traefik drops
+#            every open connection, so a normal deploy leaves the running
+#            Traefik alone (it is only recreated when its compose config changes).
+#
 # Secrets dir: ${DEPLOY_SECRETS_DIR:-~/.config/9router-deploy} (import-secrets.sh).
 set -euo pipefail
 
 STANDBY=0
+UPDATE_TRAEFIK=0
 REF=HEAD
 DRAIN_TIMEOUT=900
 VM_SSH=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --standby) STANDBY=1 ;;
+    --update-traefik) UPDATE_TRAEFIK=1 ;;
     --ref) REF="${2:?--ref needs a value}"; shift ;;
     --drain-timeout) DRAIN_TIMEOUT="${2:?--drain-timeout needs seconds}"; shift ;;
-    -h|--help) sed -n '2,36p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,41p' "$0"; exit 0 ;;
     *) VM_SSH="$1" ;;
   esac
   shift
 done
-[ -n "$VM_SSH" ] || { echo "usage: deploy.sh [--standby] [--ref <git-ref>] [--drain-timeout <s>] root@<vm-ip>" >&2; exit 2; }
+[ -n "$VM_SSH" ] || { echo "usage: deploy.sh [--standby] [--update-traefik] [--ref <git-ref>] [--drain-timeout <s>] root@<vm-ip>" >&2; exit 2; }
 case "$DRAIN_TIMEOUT" in ''|*[!0-9]*) echo "ERROR: --drain-timeout must be whole seconds" >&2; exit 2 ;; esac
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -200,8 +206,10 @@ fi
 echo "== Starting Traefik"
 TRAEFIK_FILES="-f docker-compose.yaml"
 [ -n "$DASHBOARD_HOST" ] && TRAEFIK_FILES="$TRAEFIK_FILES -f docker-compose.dashboard.yaml"
+TRAEFIK_PULL=""
+[ "$UPDATE_TRAEFIK" -eq 1 ] && TRAEFIK_PULL="docker compose $TRAEFIK_FILES pull -q &&"
 vm "docker network inspect traefik >/dev/null 2>&1 || docker network create traefik >/dev/null
-cd /srv/traefik && docker compose $TRAEFIK_FILES pull -q && docker compose $TRAEFIK_FILES up -d --remove-orphans"
+cd /srv/traefik && $TRAEFIK_PULL docker compose $TRAEFIK_FILES up -d --remove-orphans"
 
 echo "== Building $IMAGE on the VM"
 vm "cd $DIR && docker compose pull -q --ignore-buildable && docker compose build 9router"
