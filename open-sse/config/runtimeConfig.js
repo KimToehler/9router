@@ -62,6 +62,14 @@ export const STREAM_FIRST_CHUNK_TIMEOUT_MS = envMs("STREAM_FIRST_CHUNK_TIMEOUT_M
 // seen in practice (~450s). Env: STREAM_MAX_DURATION_MS.
 export const STREAM_MAX_DURATION_MS = envMs("STREAM_MAX_DURATION_MS", 600 * 1000);
 
+// Diagnostic, off by default: a streamed request that runs at least this long has its raw
+// upstream response bytes written to <data dir>/stream-captures when it ends (response only;
+// no request body, no headers). Head and tail are kept, the middle is elided.
+// Env: STREAM_CAPTURE_AFTER_MS (unset or 0 = off).
+export const STREAM_CAPTURE_AFTER_MS = envMs("STREAM_CAPTURE_AFTER_MS", 0);
+export const STREAM_CAPTURE_HEAD_BYTES = 1024 * 1024;
+export const STREAM_CAPTURE_TAIL_BYTES = 4 * 1024 * 1024;
+
 // Combo empty-content failover: how long a 2xx stream may be held while waiting for its first
 // content-bearing frame before committing to that model (fail-open on expiry).
 // Env: EMPTY_PEEK_DEADLINE_MS.

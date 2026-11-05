@@ -1,5 +1,8 @@
 # Unreleased
 
+## Features
+- **Streaming**: opt-in diagnostic capture of long streams. With `STREAM_CAPTURE_AFTER_MS` set, a streamed request that runs at least that long has its raw upstream response bytes (first 1 MiB and last 4 MiB; never the request or any headers) written to `<data dir>/stream-captures/` (mode 0600) when it ends, with provider, model, duration, byte count and end reason. Off by default.
+
 ## Fixes
 - **Streaming**: cap the total duration of a streamed request at `STREAM_MAX_DURATION_MS` (default 600s, counted from upstream dispatch). The stall watchdog only fires on silence, so a runaway generation that kept emitting tokens held the client until upstream closed the stream (~900s); it now ends with the same failure terminal as a stall (`response.failed` for Responses clients, a 504 error frame otherwise).
 

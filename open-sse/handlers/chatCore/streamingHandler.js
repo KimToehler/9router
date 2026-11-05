@@ -10,6 +10,7 @@ import { buildRequestDetail, extractRequestConfig, saveUsageStats, formatDoneLin
 import { saveRequestDetail } from "@/lib/usageDb.js";
 import { SSE_HEADERS_CORS as SSE_HEADERS } from "../../utils/sseConstants.js";
 import { peekStreamForContent, withPeekedBody, EMPTY_STREAM_MESSAGE } from "../../utils/emptyStreamPeek.js";
+import { withStreamCapture } from "../../utils/streamCapture.js";
 import { createErrorResult } from "../../utils/error.js";
 import { upstreamResponseHeaders } from "../../utils/upstreamHeaders.js";
 
@@ -93,7 +94,7 @@ export async function handleStreamingResponse({ providerResponse, provider, mode
     // the default 30s cooldown instead of the accountFault:false rule.
     return createErrorResult(503, `[503]: ${EMPTY_STREAM_MESSAGE}`);
   }
-  providerResponse = withPeekedBody(providerResponse, peek.replacementBody);
+  providerResponse = withStreamCapture(withPeekedBody(providerResponse, peek.replacementBody), { provider, model, startTime: streamController?.startTime ?? requestStartTime });
 
   const transformStream = buildTransformStream({ provider, sourceFormat, targetFormat, userAgent, reqLogger, toolNameMap, customToolNames, model, connectionId, body, onStreamComplete, apiKey, credentials });
 
