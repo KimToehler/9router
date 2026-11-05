@@ -5,6 +5,7 @@
 import { getCapabilitiesForModel } from "../../providers/capabilities.js";
 import { getThinkingLevels } from "../../providers/thinkingLevels.js";
 import { PROVIDERS } from "../../providers/index.js";
+import { isOpenAICompatible } from "../../services/provider.js";
 import { LEVEL_TO_BUDGET, budgetToLevel, effortToBudget, effortToThinkingLevel } from "./thinking.js";
 
 // Map a target wire-format to its native thinking format (when capability has none).
@@ -139,6 +140,11 @@ function resolveFormat(targetFormat, model, provider) {
   if (transportFmt) return transportFmt;
   const providerFmt = provider ? PROVIDERS[provider]?.thinkingFormat : null;
   if (providerFmt) return providerFmt;
+  // An OpenAI Compatible node with apiType "responses" posts straight to the
+  // upstream /responses endpoint and has no transports[] entry to declare it.
+  // The model's thinkingFormat ("openai") describes the Chat wire, whose
+  // top-level reasoning_effort OpenAI's Responses API rejects with a 400.
+  if (targetFormat === "openai-responses" && isOpenAICompatible(provider)) return "openai-responses";
   const caps = getCapabilitiesForModel(provider, model);
   const isOpenAIWire = targetFormat === "openai" || targetFormat === "openai-responses";
   if (caps.thinkingFormat && !(isOpenAIWire && NATIVE_ONLY_FORMATS.has(caps.thinkingFormat))) {
