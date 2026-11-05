@@ -21,8 +21,11 @@ SNAP=/tmp/9router-migrate.sqlite
 onara() { ssh -o BatchMode=yes -o ConnectTimeout=15 "$ONARA_SSH" "$@"; }
 vm() { ssh -o BatchMode=yes -o ConnectTimeout=15 "$VM_SSH" "$@"; }
 
-vm 'test -f /srv/9router/docker-compose.yml' || {
-  echo "ERROR: $VM_SSH has no /srv/9router deployment yet; run deploy.sh first" >&2
+# deploy.sh runs 9router as compose service `9router` in slot projects
+# (9router-blue/9router-green); stop and restart whichever app containers run.
+APPS="$(vm 'docker ps -q --filter label=com.docker.compose.service=9router')"
+[ -n "$APPS" ] || {
+  echo "ERROR: $VM_SSH runs no 9router deployment yet; run deploy.sh first" >&2
   exit 1
 }
 
@@ -38,7 +41,7 @@ JS
 trap 'onara "docker exec 9router rm -f $SNAP" || true' EXIT
 
 echo "== Stopping 9router on the VM"
-vm 'cd /srv/9router && docker compose stop 9router'
+vm "docker stop $(echo $APPS)"
 
 echo "== Streaming volume (without live DB files) onara -> VM"
 vm 'docker run --rm -v 9router-data:/v alpine sh -c "find /v -mindepth 1 -delete"'
@@ -61,5 +64,5 @@ echo "tables: $(sqlite3 /v/db/data.sqlite "SELECT count(*) FROM sqlite_master WH
 SH
 
 echo "== Starting 9router on the VM"
-vm 'cd /srv/9router && docker compose up -d 9router'
+vm "docker start $(echo $APPS)"
 echo "Data migrated. Run deploy.sh (without --standby) at cutover to enable token refresh."

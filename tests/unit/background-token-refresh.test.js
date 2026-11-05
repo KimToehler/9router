@@ -6,6 +6,9 @@
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 
 const NOW = Date.parse("2026-08-01T12:00:00.000Z");
 
@@ -169,6 +172,63 @@ describe("runBackgroundTokenRefreshTick", () => {
       runBackgroundTokenRefreshTick({ loadConnections, refreshConnection })
     ).resolves.toBeUndefined();
     expect(refreshConnection).not.toHaveBeenCalled();
+  });
+});
+
+// During a blue/green rollout both slots run against the same DB. deploy.sh
+// writes the live release to $DATA_DIR/active-release; a draining slot must stop
+// refreshing, or two processes spend the same rotating refresh token.
+describe("runBackgroundTokenRefreshTick release gate", () => {
+  let dataDir;
+
+  beforeEach(() => {
+    vi.resetModules();
+    dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "bg-refresh-release-"));
+    vi.stubEnv("DATA_DIR", dataDir);
+    vi.stubEnv("NINEROUTER_RELEASE", "blue-1");
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  });
+
+  const dueConnections = () => [
+    conn({ id: "a", expiresAt: new Date(Date.now() + 60 * 1000).toISOString() }),
+    conn({ id: "b", expiresAt: new Date(Date.now() + 60 * 1000).toISOString() }),
+  ];
+
+  it("stops refreshing as soon as another release becomes active mid-tick", async () => {
+    fs.writeFileSync(path.join(dataDir, "active-release"), "blue-1\n");
+    const refreshConnection = vi.fn(async () => {
+      fs.writeFileSync(path.join(dataDir, "active-release"), "green-2\n");
+    });
+    const { runBackgroundTokenRefreshTick } = await import(
+      "../../src/sse/services/backgroundTokenRefresh.js"
+    );
+
+    await runBackgroundTokenRefreshTick({
+      loadConnections: async () => dueConnections(),
+      refreshConnection,
+      sleep: async () => {},
+    });
+
+    expect(refreshConnection.mock.calls.map(([c]) => c.id)).toEqual(["a"]);
+  });
+
+  it("keeps refreshing when no rollout has written a marker yet", async () => {
+    const refreshConnection = vi.fn(async () => {});
+    const { runBackgroundTokenRefreshTick } = await import(
+      "../../src/sse/services/backgroundTokenRefresh.js"
+    );
+
+    await runBackgroundTokenRefreshTick({
+      loadConnections: async () => dueConnections(),
+      refreshConnection,
+      sleep: async () => {},
+    });
+
+    expect(refreshConnection.mock.calls.map(([c]) => c.id)).toEqual(["a", "b"]);
   });
 });
 

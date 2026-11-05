@@ -1,7 +1,10 @@
 // Background proactive OAuth token refresh — independent of inbound requests.
 // Fail-open everywhere: tick errors and per-connection failures never kill the interval.
 
+import fs from "node:fs";
+import path from "node:path";
 import * as log from "../utils/logger.js";
+import { getDataDir } from "@/lib/dataDir.js";
 import { getRefreshLeadMs } from "open-sse/services/tokenRefresh.js";
 import { getCredentialExpiryMs } from "open-sse/services/oauthCredentialManager.js";
 
@@ -35,6 +38,25 @@ function isNonServerRuntime() {
   // Next.js build / static generation markers
   if (process.env.NEXT_RUNTIME === "edge") return true;
   return false;
+}
+
+/**
+ * Blue/green rollouts (deploy/vm/deploy.sh) run two releases against the same
+ * DB while the old one drains. deploy.sh names the live release in
+ * $DATA_DIR/active-release before starting the new slot; a process whose
+ * NINEROUTER_RELEASE differs stops refreshing, so only one process ever spends
+ * a rotating refresh token. Without the env var or the marker, every process
+ * refreshes as before.
+ */
+function isActiveRelease() {
+  const release = process.env.NINEROUTER_RELEASE;
+  if (!release) return true;
+  try {
+    return fs.readFileSync(path.join(getDataDir(), "active-release"), "utf8").trim() === release;
+  } catch (err) {
+    if (err?.code === "ENOENT") return true;
+    throw err;
+  }
 }
 
 /**
@@ -105,6 +127,14 @@ export async function runBackgroundTokenRefreshTick(deps = {}) {
 
     for (let i = 0; i < due.length; i++) {
       const conn = due[i];
+      // Checked per connection: a rollout can hand over mid-tick, and the
+      // Google-sensitive delays stretch one tick over minutes.
+      if (!isActiveRelease()) {
+        log.info("BG_TOKEN_REFRESH", "Inactive release; leaving refresh to the live slot", {
+          release: process.env.NINEROUTER_RELEASE,
+        });
+        return;
+      }
       try {
         await refresh(conn);
         log.info("BG_TOKEN_REFRESH", "Connection refresh finished", {

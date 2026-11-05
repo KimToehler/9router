@@ -1,12 +1,20 @@
-# 9router (+ optional headroom) on the dedicated VM. Shipped to /srv/9router by
-# deploy/vm/deploy.sh together with the source tree (./src) and .env.
+# One 9router release slot (blue or green) on the dedicated VM. deploy.sh ships
+# it to /srv/9router-<slot> together with the source tree (./src) and .env, and
+# runs it as compose project 9router-<slot>. A rollout starts the idle slot next
+# to the live one, so both run while the old slot drains (see deploy.sh).
 #
 # Networking: a `pause` container owns the network namespace (pod pattern).
 # 9router and headroom both join it, so headroom's loopback-only /v1/compress
 # guard is satisfied (9router calls http://127.0.0.1:8787), and either app can
-# crash/restart/recreate without orphaning the other's netns. Traefik routes to
-# the pause container's IP on the `traefik` network; 9router listens there on
-# :20128. No host ports are published.
+# crash/restart/recreate without orphaning the other's netns. 9router listens on
+# :20128 of the pause container's IP on the `traefik` network. No host ports.
+#
+# Routing: the Traefik labels sit on the 9router container, not on the pause
+# container, because Traefik ignores a container until its healthcheck reports
+# healthy. A new slot therefore receives no request before the app has booted.
+# Every slot has its own router for the same Host; the router priority is the
+# deploy time, so the newest healthy slot takes every new request while the old
+# slot finishes the streams it already holds.
 #
 # headroom is OFF by default (profile `headroom`). To enable it:
 #   1. add COMPOSE_PROFILES=headroom to the secrets' 9router.env, run deploy.sh
@@ -18,22 +26,11 @@
 services:
   netns:
     image: registry.k8s.io/pause:3.10
-    container_name: 9router-netns
+    container_name: 9router-${SLOT:?SLOT is set by deploy.sh}-netns
     restart: always
     networks:
       - default
       - traefik
-    labels:
-      - traefik.enable=true
-      # Required when the container is on more than one network.
-      - traefik.docker.network=traefik
-      - traefik.http.routers.9router.rule=Host(`${NINEROUTER_HOST:-router.onara.eu}`)
-      - traefik.http.routers.9router.entrypoints=websecure
-      - traefik.http.routers.9router.tls.certresolver=${TRAEFIK_CERTRESOLVER:-le}
-      - traefik.http.routers.9router.service=9router
-      - traefik.http.services.9router.loadbalancer.server.port=20128
-      # SSE streaming proxy: no response buffering.
-      - traefik.http.services.9router.loadbalancer.responseForwarding.flushInterval=-1
 
   9router:
     image: ${NINEROUTER_IMAGE:-9router:fork}
@@ -42,7 +39,7 @@ services:
       dockerfile: Dockerfile
       args:
         APP_VERSION: ${APP_VERSION:-unknown}
-    container_name: 9router
+    container_name: 9router-${SLOT:?SLOT is set by deploy.sh}
     restart: always
     network_mode: "service:netns"
     depends_on:
@@ -61,17 +58,36 @@ services:
       # Default headroom URL for a fresh DB (same netns: loopback passes
       # headroom's /v1/compress guard). Only used when headroom is enabled.
       HEADROOM_URL: http://127.0.0.1:8787
+      # Background OAuth refresh runs only while $DATA_DIR/active-release names
+      # this release, so a draining slot never spends a rotating refresh token.
+      NINEROUTER_RELEASE: ${RELEASE:?RELEASE is set by deploy.sh}
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:20128/api/health"]
-      interval: 30s
+      interval: 10s
       timeout: 5s
       start_period: 60s
       retries: 3
+    labels:
+      - traefik.enable=true
+      # The container shares the pause container's netns; Traefik reaches it
+      # through that container's address on this network.
+      - traefik.docker.network=traefik
+      - traefik.http.routers.9router-${SLOT}.rule=Host(`${NINEROUTER_HOST:-router.onara.eu}`)
+      - traefik.http.routers.9router-${SLOT}.entrypoints=websecure
+      - traefik.http.routers.9router-${SLOT}.tls.certresolver=${TRAEFIK_CERTRESOLVER:-le}
+      - traefik.http.routers.9router-${SLOT}.priority=${ROUTER_PRIORITY:?ROUTER_PRIORITY is set by deploy.sh}
+      - traefik.http.routers.9router-${SLOT}.service=9router-${SLOT}
+      - traefik.http.routers.9router-${SLOT}.middlewares=9router-${SLOT}-release
+      # Lets deploy.sh see through Traefik which release answered.
+      - traefik.http.middlewares.9router-${SLOT}-release.headers.customresponseheaders.X-9router-Release=${RELEASE:?RELEASE is set by deploy.sh}
+      - traefik.http.services.9router-${SLOT}.loadbalancer.server.port=20128
+      # SSE streaming proxy: no response buffering.
+      - traefik.http.services.9router-${SLOT}.loadbalancer.responseForwarding.flushInterval=-1
 
   headroom:
     profiles: ["headroom"]
     image: ${HEADROOM_IMAGE:-rg.nl-ams.scw.cloud/onara/headroom:latest}
-    container_name: headroom
+    container_name: headroom-${SLOT:?SLOT is set by deploy.sh}
     restart: always
     network_mode: "service:netns"
     depends_on:
@@ -100,11 +116,15 @@ services:
     volumes:
       - headroom-workspace:/home/nonroot/.headroom
 
+# Shared by both slots (SQLite in WAL mode handles the two processes of a
+# drain overlap); created by deploy.sh, never removed with a slot.
 volumes:
   9router-data:
     name: 9router-data
+    external: true
   headroom-workspace:
     name: headroom-workspace
+    external: true
 
 networks:
   # Created by deploy.sh (`docker network create traefik`), shared with Traefik.

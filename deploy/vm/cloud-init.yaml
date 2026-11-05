@@ -46,4 +46,4 @@ runcmd:
   - [systemctl, enable, --now, docker]
   - [sh, -c, 'if [ ! -f /swapfile ]; then fallocate -l 4G /swapfile && chmod 600 /swapfile && mkswap /swapfile && swapon /swapfile && echo "/swapfile none swap sw 0 0" >> /etc/fstab; fi']
   - [sysctl, --system]
-  - [sh, -c, 'mkdir -p /srv/9router /srv/traefik && touch /var/lib/cloud/instance/9router-bootstrap-done']
+  - [sh, -c, 'mkdir -p /srv/traefik && touch /var/lib/cloud/instance/9router-bootstrap-done']
