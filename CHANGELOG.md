@@ -1,3 +1,8 @@
+# Unreleased
+
+## Fixes
+- **Streaming**: cap the total duration of a streamed request at `STREAM_MAX_DURATION_MS` (default 600s, counted from upstream dispatch). The stall watchdog only fires on silence, so a runaway generation that kept emitting tokens held the client until upstream closed the stream (~900s); it now ends with the same failure terminal as a stall (`response.failed` for Responses clients, a 504 error frame otherwise).
+
 # v0.5.112 (2026-10-28)
 
 ## Features

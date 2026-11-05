@@ -55,6 +55,13 @@ export const STREAM_STALL_TIMEOUT_MS = envMs("STREAM_STALL_TIMEOUT_MS", 360 * 10
 // Time-to-first-token timeout (prompt prefill). Env: STREAM_FIRST_CHUNK_TIMEOUT_MS.
 export const STREAM_FIRST_CHUNK_TIMEOUT_MS = envMs("STREAM_FIRST_CHUNK_TIMEOUT_MS", 200 * 1000);
 
+// Wall-clock cap on one streamed request, measured from upstream dispatch. The stall timeout
+// never fires on a stream that keeps producing bytes, so a runaway generation (observed:
+// Codex streams emitting tokens until max_output_tokens after 800-900s) would otherwise hold
+// the client for as long as upstream allows. 600s stays above the longest legitimate turns
+// seen in practice (~450s). Env: STREAM_MAX_DURATION_MS.
+export const STREAM_MAX_DURATION_MS = envMs("STREAM_MAX_DURATION_MS", 600 * 1000);
+
 // Combo empty-content failover: how long a 2xx stream may be held while waiting for its first
 // content-bearing frame before committing to that model (fail-open on expiry).
 // Env: EMPTY_PEEK_DEADLINE_MS.

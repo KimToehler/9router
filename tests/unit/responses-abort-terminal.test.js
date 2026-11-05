@@ -140,3 +140,58 @@ describe("stall abort through pipeWithDisconnect", () => {
     expect(text).toContain("data: [DONE]");
   });
 });
+
+// A stream that keeps producing bytes never trips the stall watchdog; only the
+// wall-clock deadline ends a runaway generation.
+describe("duration limit through pipeWithDisconnect", () => {
+  // Emits a chunk every 10ms until the fetch is aborted, like a model that never stops.
+  function endlessUpstream(ctrl) {
+    let timer = null;
+    return new ReadableStream({
+      start(controller) {
+        timer = setInterval(() => controller.enqueue(new TextEncoder().encode("data: tok\n\n")), 10);
+        ctrl.signal.addEventListener("abort", () => { clearInterval(timer); controller.error(new Error("aborted")); }, { once: true });
+      },
+      cancel() { clearInterval(timer); },
+    });
+  }
+
+  it("ends a stream that keeps emitting bytes with a Responses failure terminal", async () => {
+    const ctrl = createStreamController({ provider: "codex", model: "test" });
+    let seen = null;
+    const out = pipeWithDisconnect(
+      { body: endlessUpstream(ctrl) },
+      new TransformStream(),
+      ctrl,
+      (message) => { seen = message; return buildAbortedResponsesTerminalBytes(); },
+      1000,
+      100
+    );
+
+    const text = await readAll(out);
+    expect(seen).toBe("stream duration limit");
+    expect(text).toContain("data: tok");
+    expect(text).toContain("event: response.failed");
+    expect(text).toContain("data: [DONE]");
+  });
+
+  it("counts the limit from upstream dispatch, not from pipe start", async () => {
+    const base = createStreamController({ provider: "codex", model: "test" });
+    const ctrl = { ...base, startTime: Date.now() - 5000 };
+    let seen = null;
+    const started = Date.now();
+    const out = pipeWithDisconnect(
+      { body: endlessUpstream(base) },
+      new TransformStream(),
+      ctrl,
+      (message) => { seen = message; return buildStreamErrorBytes(504, message, FORMATS.OPENAI); },
+      1000,
+      5000
+    );
+
+    const text = await readAll(out);
+    expect(seen).toBe("stream duration limit");
+    expect(text).toContain('"stream duration limit"');
+    expect(Date.now() - started).toBeLessThan(1000);
+  });
+});
