@@ -51,7 +51,7 @@ while [ $# -gt 0 ]; do
     --update-traefik) UPDATE_TRAEFIK=1 ;;
     --ref) REF="${2:?--ref needs a value}"; shift ;;
     --drain-timeout) DRAIN_TIMEOUT="${2:?--drain-timeout needs seconds}"; shift ;;
-    -h|--help) sed -n '2,41p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,40p' "$0"; exit 0 ;;
     *) VM_SSH="$1" ;;
   esac
   shift
