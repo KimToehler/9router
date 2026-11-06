@@ -193,14 +193,24 @@ export function createDisconnectAwareStream(transformStream, streamController, o
  * counted from streamController.startTime, i.e. upstream dispatch) aborts
  * such a stream the same way the stall watchdog does.
  *
+ * inspectChunk sees every raw upstream chunk and may return an abort reason
+ * (e.g. the runaway tool-call guard); the stream is then aborted the same way.
+ *
  * @param {Response} providerResponse - Response from provider
  * @param {TransformStream} transformStream - Transform stream for SSE
  * @param {object} streamController - Stream controller from createStreamController
- * @param {function} [onAbortTerminal] - Receives the abort reason, returns terminal SSE bytes
- * @param {number} [stallTimeoutMs] - Max silence between upstream chunks
- * @param {number} [maxDurationMs] - Max total duration of the request
+ * @param {object} [options]
+ * @param {function} [options.onAbortTerminal] - Receives the abort reason, returns terminal SSE bytes
+ * @param {number} [options.stallTimeoutMs] - Max silence between upstream chunks
+ * @param {number} [options.maxDurationMs] - Max total duration of the request
+ * @param {function} [options.inspectChunk] - (chunk) => abort reason or null
  */
-export function pipeWithDisconnect(providerResponse, transformStream, streamController, onAbortTerminal = null, stallTimeoutMs = STREAM_STALL_TIMEOUT_MS, maxDurationMs = STREAM_MAX_DURATION_MS) {
+export function pipeWithDisconnect(providerResponse, transformStream, streamController, {
+  onAbortTerminal = null,
+  stallTimeoutMs = STREAM_STALL_TIMEOUT_MS,
+  maxDurationMs = STREAM_MAX_DURATION_MS,
+  inspectChunk = null
+} = {}) {
   let stallTimer = null;
   let deadlineTimer = null;
   let chunkCount = 0;
@@ -263,6 +273,12 @@ export function pipeWithDisconnect(providerResponse, transformStream, streamCont
         dbg(tag, `chunk #${chunkCount} | size=${sz}B | gap=${gap}ms | total=${totalBytes}B`);
       }
       armStall();
+      const violation = inspectChunk?.(chunk);
+      if (violation) {
+        dbg(tag, `INSPECT ABORT ${violation} | chunks=${chunkCount} | bytes=${totalBytes}`);
+        abortWith(violation);
+        return;
+      }
       controller.enqueue(chunk);
     },
     flush() { dbg(tag, `upstream EOF | chunks=${chunkCount} | bytes=${totalBytes} | dur=${Date.now() - t0}ms`); clearTimers(); }

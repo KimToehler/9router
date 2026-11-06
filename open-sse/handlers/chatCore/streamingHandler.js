@@ -11,6 +11,7 @@ import { saveRequestDetail } from "@/lib/usageDb.js";
 import { SSE_HEADERS_CORS as SSE_HEADERS } from "../../utils/sseConstants.js";
 import { peekStreamForContent, withPeekedBody, EMPTY_STREAM_MESSAGE } from "../../utils/emptyStreamPeek.js";
 import { withStreamCapture } from "../../utils/streamCapture.js";
+import { createToolArgsLoopGuard } from "../../utils/toolArgsLoopGuard.js";
 import { createErrorResult } from "../../utils/error.js";
 import { upstreamResponseHeaders } from "../../utils/upstreamHeaders.js";
 
@@ -107,7 +108,11 @@ export async function handleStreamingResponse({ providerResponse, provider, mode
     ? buildAbortedResponsesTerminalBytes
     : (message) => buildStreamErrorBytes(HTTP_STATUS.GATEWAY_TIMEOUT, message, sourceFormat);
   const stallTimeoutMs = PROVIDERS[provider]?.stallTimeoutMs || STREAM_STALL_TIMEOUT_MS;
-  const transformedBody = pipeWithDisconnect(providerResponse, transformStream, streamController, onAbortTerminal, stallTimeoutMs);
+  const transformedBody = pipeWithDisconnect(providerResponse, transformStream, streamController, {
+    onAbortTerminal,
+    stallTimeoutMs,
+    inspectChunk: createToolArgsLoopGuard()
+  });
 
   saveRequestDetail(buildRequestDetail({
     provider, model, connectionId,

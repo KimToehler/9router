@@ -5,6 +5,7 @@
 
 ## Fixes
 - **Streaming**: cap the total duration of a streamed request at `STREAM_MAX_DURATION_MS` (default 600s, counted from upstream dispatch). The stall watchdog only fires on silence, so a runaway generation that kept emitting tokens held the client until upstream closed the stream (~900s); it now ends with the same failure terminal as a stall (`response.failed` for Responses clients, a 504 error frame otherwise).
+- **Streaming**: abort a stream whose tool-call arguments repeat in a loop. A model stuck emitting one call's arguments (observed: a `read` path list cycling through the same paths) is now cut off once the latest 1,024 argument characters already occurred twice earlier in that call (checked every 2,048 characters past 8,192), with the same failure terminal as a stall. Covers Responses, OpenAI chat and Claude argument deltas; `TOOL_ARGS_LOOP_GUARD=false` disables it.
 
 # v0.5.112 (2026-10-28)
 

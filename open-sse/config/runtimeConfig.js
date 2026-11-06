@@ -70,6 +70,21 @@ export const STREAM_CAPTURE_AFTER_MS = envMs("STREAM_CAPTURE_AFTER_MS", 0);
 export const STREAM_CAPTURE_HEAD_BYTES = 1024 * 1024;
 export const STREAM_CAPTURE_TAIL_BYTES = 4 * 1024 * 1024;
 
+// Runaway tool-call guard. A model can get stuck emitting one tool call's arguments in a
+// loop (observed: a `read` path list cycling through the same 55 paths for 600s at ~170
+// chars/s). Size cannot tell that apart from a large legitimate `write` (seen up to 85K
+// chars), repetition can: once a call's arguments pass minChars, every checkEveryChars the
+// last windowChars are searched in the earlier arguments, and priorRepeats verbatim
+// occurrences abort the stream. Zero hits on 537 legitimate calls of 8K+ chars.
+// Env: TOOL_ARGS_LOOP_GUARD=false disables it.
+export const TOOL_ARGS_LOOP_GUARD = {
+  enabled: process.env.TOOL_ARGS_LOOP_GUARD !== "false",
+  minChars: 8192,
+  checkEveryChars: 2048,
+  windowChars: 1024,
+  priorRepeats: 2,
+};
+
 // Combo empty-content failover: how long a 2xx stream may be held while waiting for its first
 // content-bearing frame before committing to that model (fail-open on expiry).
 // Env: EMPTY_PEEK_DEADLINE_MS.

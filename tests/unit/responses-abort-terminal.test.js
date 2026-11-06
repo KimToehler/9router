@@ -130,8 +130,10 @@ describe("stall abort through pipeWithDisconnect", () => {
       { body: upstream },
       new TransformStream(),
       ctrl,
-      (message) => { seen = message; return buildStreamErrorBytes(504, message, FORMATS.OPENAI); },
-      50
+      {
+        onAbortTerminal: (message) => { seen = message; return buildStreamErrorBytes(504, message, FORMATS.OPENAI); },
+        stallTimeoutMs: 50
+      }
     );
 
     const text = await readAll(out);
@@ -163,9 +165,11 @@ describe("duration limit through pipeWithDisconnect", () => {
       { body: endlessUpstream(ctrl) },
       new TransformStream(),
       ctrl,
-      (message) => { seen = message; return buildAbortedResponsesTerminalBytes(); },
-      1000,
-      100
+      {
+        onAbortTerminal: (message) => { seen = message; return buildAbortedResponsesTerminalBytes(); },
+        stallTimeoutMs: 1000,
+        maxDurationMs: 100
+      }
     );
 
     const text = await readAll(out);
@@ -184,9 +188,11 @@ describe("duration limit through pipeWithDisconnect", () => {
       { body: endlessUpstream(base) },
       new TransformStream(),
       ctrl,
-      (message) => { seen = message; return buildStreamErrorBytes(504, message, FORMATS.OPENAI); },
-      1000,
-      5000
+      {
+        onAbortTerminal: (message) => { seen = message; return buildStreamErrorBytes(504, message, FORMATS.OPENAI); },
+        stallTimeoutMs: 1000,
+        maxDurationMs: 5000
+      }
     );
 
     const text = await readAll(out);
